@@ -1,0 +1,5 @@
+title: Basic
+tooltip: Duplicates selected basic walls into a new type
+author: Your Name
+script: script.dyn
+icon: icon.png

@@ -1,0 +1,9 @@
+name: Automation
+author: Your Name
+description: "Automation tools for Revit (Duplicate Walls, etc.)"
+version: 1.0.0
+# set to True if you want it to load automatically
+autoload: true
+# If needed, restrict to Revit versions
+# min_revit_version: 2020
+# max_revit_version: 2025

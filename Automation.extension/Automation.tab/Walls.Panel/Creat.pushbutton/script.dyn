@@ -1,0 +1,403 @@
+{
+  "Uuid": "30c30444-4ffb-4d94-9deb-a915bdf4654b",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "CAD_Walls",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import *\r\n\r\nclr.AddReference(\"System.Windows.Forms\")\r\nfrom System.Windows.Forms import Form, ComboBox, Button, DialogResult\r\n\r\n# Current document\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\n# Collect all wall types\r\nwall_types = FilteredElementCollector(doc).OfClass(WallType).ToElements()\r\nwall_type_names = [wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString() for wt in wall_types]\r\n\r\n# --- Simple dropdown form ---\r\nclass WallTypeSelector(Form):\r\n    def __init__(self):\r\n        self.Text = \"Select Wall Type\"\r\n        self.Width = 300\r\n        self.Height = 120\r\n        \r\n        self.cb = ComboBox()\r\n        self.cb.Parent = self\r\n        self.cb.Width = 250\r\n        self.cb.Items.AddRange(wall_type_names)\r\n        self.cb.SelectedIndex = 0\r\n        self.cb.Top = 10\r\n        self.cb.Left = 10\r\n        \r\n        btn = Button()\r\n        btn.Text = \"OK\"\r\n        btn.Parent = self\r\n        btn.Top = 40\r\n        btn.Left = 100\r\n        btn.DialogResult = DialogResult.OK\r\n        self.AcceptButton = btn\r\n\r\nform = WallTypeSelector()\r\nif form.ShowDialog() == DialogResult.OK:\r\n    selected_name = form.cb.SelectedItem\r\n    selected_wt = next(\r\n        wt for wt in wall_types\r\n        if wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString() == selected_name\r\n    )\r\nelse:\r\n    selected_wt = None\r\n\r\nresult = []\r\n\r\nif selected_wt:\r\n    TransactionManager.Instance.EnsureInTransaction(doc)\r\n    from Autodesk.Revit.DB import UnitTypeId\r\n    \r\n    existing_names = [wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString() for wt in wall_types]\r\n    \r\n    def safe_duplicate(base_wt, new_name, width_in_feet):\r\n        \"\"\"Duplicate wall type, adjust total thickness to target width\"\"\"\r\n        final_name = new_name\r\n        counter = 1\r\n        while final_name in existing_names:\r\n            final_name = \"{} ({})\".format(new_name, counter)\r\n            counter += 1\r\n        new_wt = base_wt.Duplicate(final_name)\r\n        \r\n        # Convert width to feet (Revit internal unit is feet)\r\n        target_width = width_in_feet\r\n        \r\n        # Get compound structure\r\n        cs = new_wt.GetCompoundStructure()\r\n        if cs:\r\n            # Scale layers proportionally to match new width\r\n            old_width = cs.GetWidth()\r\n            if old_width > 0:\r\n                scale = target_width / old_width\r\n                layer_count = cs.LayerCount\r\n                for i in range(layer_count):\r\n                    thickness = cs.GetLayerWidth(i)\r\n                    cs.SetLayerWidth(i, thickness * scale)\r\n                new_wt.SetCompoundStructure(cs)\r\n        \r\n        existing_names.append(final_name)\r\n        return new_wt\r\n    \r\n    # IN[0] contains the list of target wall thicknesses in decimal feet\r\n    target_widths = IN[0]\r\n    \r\n    for w in target_widths:\r\n        # Check if a wall of this width already exists\r\n        wt_existing = next(\r\n            (wt for wt in wall_types if \"{}\".format(round(w, 4)) in wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString()),\r\n            None\r\n        )\r\n        if not wt_existing:\r\n            safe_duplicate(selected_wt, \"{}_{:.4f}ft\".format(selected_name, w), w)\r\n    \r\n    TransactionManager.Instance.TransactionTaskDone()\r\n    \r\n    # Output names of all wall types now matching the target widths\r\n    result = [\r\n        wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString()\r\n        for wt in FilteredElementCollector(doc).OfClass(WallType).ToElements()\r\n        if any(\"{:.4f}ft\".format(w) in wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString() for w in target_widths)\r\n    ]\r\n\r\nOUT = result\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "90c3979c77cd42b2a77c25ff372af064",
+      "Inputs": [
+        {
+          "Id": "44b08902aa1c4cb387d29f7db63d54ae",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "bb46ad144e514027ab5ea8bd176a88ff",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import *\r\n\r\n# Inputs\r\nthicknesses = IN[0]  # list of target thickness (ft)\r\nwall_names = IN[1]   # list of wall type names (strings)\r\n\r\n# Collect all wall types from document\r\nwall_types = FilteredElementCollector(doc).OfClass(WallType).ToElements()\r\n\r\n# Build dict {name: thickness}\r\nwall_data = {}\r\nfor wt in wall_types:\r\n    name = wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString()\r\n    if name in wall_names:\r\n        try:\r\n            width = wt.get_Parameter(BuiltInParameter.WALL_ATTR_WIDTH_PARAM).AsDouble()  # in feet\r\n            wall_data[name] = width\r\n        except:\r\n            pass\r\n\r\n# Function to find closest wall type by thickness\r\ndef find_closest_wall(target, wall_dict):\r\n    best = None\r\n    min_diff = 1e9\r\n    for n, w in wall_dict.items():\r\n        diff = abs(target - w)\r\n        if diff < min_diff:\r\n            min_diff = diff\r\n            best = n\r\n    return best\r\n\r\n# Map each required thickness to closest wall name\r\nresult = [find_closest_wall(t, wall_data) for t in thicknesses]\r\n\r\nOUT = result\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "5ed6a7f8ba6e4abd9f8a7686fddb266e",
+      "Inputs": [
+        {
+          "Id": "fe48eb7c48284efabd59631b7ce01435",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "621cbee0581e471a9d03f916610ed3e9",
+          "Name": "IN[1]",
+          "Description": "Input #1",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "8e03666793844562a8d6d577c6198584",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\n# Revit imports\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import *\r\n\r\n# Dynamo geometry conversion\r\nclr.AddReference(\"RevitNodes\")\r\nimport Revit\r\nclr.ImportExtensions(Revit.GeometryConversion)\r\n\r\n# Inputs\r\ndyna_lines = IN[0]   # list of Dynamo Lines\r\nwall_names = IN[1]   # list of wall type names (strings)\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\nactive_view = doc.ActiveView\r\nlevel = doc.GetElement(active_view.GenLevel.Id)\r\n\r\n# Collect all wall types into dictionary {name: WallType}\r\nwall_types = FilteredElementCollector(doc).OfClass(WallType).ToElements()\r\nwall_dict = {wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString(): wt for wt in wall_types}\r\n\r\n# Get levels above current level, sorted by elevation\r\nall_levels = FilteredElementCollector(doc).OfClass(Level).ToElements()\r\nhigher_levels = sorted([l for l in all_levels if l.Elevation > level.Elevation], key=lambda x: x.Elevation)\r\n\r\nif higher_levels:\r\n    top_level = higher_levels[0]  # next level above\r\nelse:\r\n    top_level = None  # fallback if no higher level exists\r\n\r\ncreated_walls = []\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nfor line, name in zip(dyna_lines, wall_names):\r\n    if not line or not name:\r\n        continue\r\n    if name not in wall_dict:\r\n        continue\r\n\r\n    wt = wall_dict[name]\r\n    curve = line.ToRevitType(True)  # convert Dynamo line → Revit curve\r\n\r\n    try:\r\n        if top_level:\r\n            # Create wall with small positive height (0.1 ft) to avoid zero-height error\r\n            wall = Wall.Create(doc, curve, wt.Id, level.Id, 0.1, 0.0, False, False)\r\n            # Set wall top constraint to the next level\r\n            wall.get_Parameter(BuiltInParameter.WALL_HEIGHT_TYPE).Set(top_level.Id)\r\n        else:\r\n            # If no higher level exists, create wall with default height 10 ft\r\n            wall = Wall.Create(doc, curve, wt.Id, level.Id, 10.0, 0.0, False, False)\r\n        created_walls.append(wall)\r\n    except Exception as e:\r\n        created_walls.append(str(e))\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\nOUT = created_walls\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "20a774bc612d45f7b806fde28c050663",
+      "Inputs": [
+        {
+          "Id": "857eca6fef87403a9266b60ea0996529",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "1f63ec098a524bb1a21d3f04d1e1f290",
+          "Name": "IN[1]",
+          "Description": "Input #1",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "5325cde529944e018c3c3ed11d69ba7b",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\n# Revit\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import *\r\n\r\n# Dynamo\r\nclr.AddReference(\"RevitNodes\")\r\nimport Revit\r\nclr.ImportExtensions(Revit.GeometryConversion)\r\n\r\nclr.AddReference(\"ProtoGeometry\")\r\nfrom Autodesk.DesignScript.Geometry import Line as DynaLine, Point as DSPoint, Vector as DSVector\r\n\r\n# WinForms\r\nclr.AddReference(\"System.Windows.Forms\")\r\nclr.AddReference(\"System.Drawing\")\r\nfrom System.Windows.Forms import Application, Form, Button, DialogResult, Label, TextBox, CheckedListBox\r\nfrom System.Drawing import Point\r\n\r\n# ---- Helpers (Part 1) ----\r\ndef is_parallel(v1, v2, tol=1e-6):\r\n    return v1.CrossProduct(v2).GetLength() < tol\r\n\r\ndef line_offset_dist(l1, l2):\r\n    p1 = l1.GetEndPoint(0)\r\n    p2 = l1.GetEndPoint(1)\r\n    dir1 = (p2.Subtract(p1)).Normalize()\r\n    normal = XYZ(-dir1.Y, dir1.X, dir1.Z)\r\n    return abs((l2.GetEndPoint(0).Subtract(p1)).DotProduct(normal))\r\n\r\ndef get_cad_curves(doc):\r\n    cad_imports = FilteredElementCollector(doc).OfClass(ImportInstance).ToElements()\r\n    cad_curves = []\r\n    for imp in cad_imports:\r\n        geos = imp.get_Geometry(Options())\r\n        for g in geos:\r\n            if isinstance(g, GeometryInstance):\r\n                for obj in g.GetInstanceGeometry():\r\n                    if isinstance(obj, Line):\r\n                        gs = doc.GetElement(obj.GraphicsStyleId)\r\n                        layer_name = gs.GraphicsStyleCategory.Name if gs else \"Unknown\"\r\n                        cad_curves.append((obj, layer_name))\r\n                    elif isinstance(obj, PolyLine):\r\n                        coords = obj.GetCoordinates()\r\n                        for k in range(len(coords)-1):\r\n                            if coords[k].DistanceTo(coords[k+1]) > 0.003:\r\n                                seg = Line.CreateBound(coords[k], coords[k+1])\r\n                                gs = doc.GetElement(obj.GraphicsStyleId)\r\n                                layer_name = gs.GraphicsStyleCategory.Name if gs else \"Unknown\"\r\n                                cad_curves.append((seg, layer_name))\r\n    return cad_curves\r\n\r\ndef centerline_from_pair(l1, l2):\r\n    p1, p2 = l1.GetEndPoint(0), l1.GetEndPoint(1)\r\n    dir1 = (p2.Subtract(p1)).Normalize()\r\n    normal = XYZ(-dir1.Y, dir1.X, dir1.Z)\r\n    offset = (l2.GetEndPoint(0).Subtract(p1)).DotProduct(normal)\r\n    mid_offset = offset / 2.0\r\n    mid_vec = normal.Multiply(mid_offset)\r\n    new_p1 = p1.Add(mid_vec)\r\n    new_p2 = p2.Add(mid_vec)\r\n    if new_p1.DistanceTo(new_p2) > 0.003:\r\n        return Line.CreateBound(new_p1, new_p2)\r\n    return None\r\n\r\n# ---- Form (UPDATED) ----\r\nclass LayerSelectForm(Form):\r\n    def __init__(self, layers):\r\n        self.Text = \"Select CAD Layers + Wall Thickness Values\"\r\n        self.Width = 400\r\n        self.Height = 300\r\n        self.result = None\r\n\r\n        lbl1 = Label()\r\n        lbl1.Text = \"CAD Layers (multi-select):\"\r\n        lbl1.Location = Point(10, 10)\r\n        lbl1.Width = 200\r\n        self.Controls.Add(lbl1)\r\n\r\n        self.clb = CheckedListBox()\r\n        self.clb.Location = Point(10, 30)\r\n        self.clb.Width = 350\r\n        self.clb.Height = 120\r\n        for layer in layers:\r\n            self.clb.Items.Add(layer, False)\r\n        self.Controls.Add(self.clb)\r\n\r\n        lbl2 = Label()\r\n        lbl2.Text = \"Wall Thicknesses (comma sep):\"\r\n        lbl2.Location = Point(10, 170)\r\n        lbl2.Width = 200\r\n        self.Controls.Add(lbl2)\r\n\r\n        self.tb_thk = TextBox()\r\n        self.tb_thk.Text = \"5,6\"\r\n        self.tb_thk.Location = Point(220, 170)\r\n        self.tb_thk.Width = 120\r\n        self.Controls.Add(self.tb_thk)\r\n\r\n        btn = Button()\r\n        btn.Text = \"OK\"\r\n        btn.Location = Point(150, 220)\r\n        btn.Click += self.on_ok\r\n        self.Controls.Add(btn)\r\n\r\n    def on_ok(self, sender, args):\r\n        try:\r\n            selected_layers = [str(item) for item in self.clb.CheckedItems]\r\n            if not selected_layers:\r\n                self.result = None\r\n            else:\r\n                thk_list_in = [float(x.strip()) for x in self.tb_thk.Text.split(\",\") if x.strip()]\r\n                self.result = (selected_layers, thk_list_in)\r\n                self.DialogResult = DialogResult.OK\r\n        except:\r\n            self.result = None\r\n        self.Close()\r\n\r\n# ---- Main (Part 1) ----\r\ncad_curves = get_cad_curves(doc)\r\nlayers = sorted(set([l for c, l in cad_curves]))\r\n\r\nform = LayerSelectForm(layers)\r\nApplication.Run(form)\r\n\r\nif not form.result:\r\n    OUT = \"No input provided.\"\r\nelse:\r\n    selected_layers, thk_list_in = form.result\r\n    sel_curves = [c for c, l in cad_curves if l in selected_layers]\r\n\r\n    tol = 0.02\r\n    target_list = [t / 12.0 for t in thk_list_in]\r\n    min_thickness_ft = min(target_list) if target_list else 0\r\n\r\n    revit_lines = []\r\n    widths = []\r\n\r\n    def lines_overlap_ratio_flexible(l1, l2, min_ratio=0.5, min_abs=0.1):\r\n        dir_vec = (l1.GetEndPoint(1).Subtract(l1.GetEndPoint(0))).Normalize()\r\n        pts = [l1.GetEndPoint(0), l1.GetEndPoint(1), l2.GetEndPoint(0), l2.GetEndPoint(1)]\r\n        projections = [pt.DotProduct(dir_vec) for pt in pts]\r\n        l1_min, l1_max = min(projections[:2]), max(projections[:2])\r\n        l2_min, l2_max = min(projections[2:]), max(projections[2:])\r\n        overlap_min = max(l1_min, l2_min)\r\n        overlap_max = min(l1_max, l2_max)\r\n        overlap_len = max(0.0, overlap_max - overlap_min)\r\n        l1_len = l1_max - l1_min\r\n        l2_len = l2_max - l2_min\r\n        return (overlap_len >= min_ratio * l1_len and overlap_len >= min_ratio * l2_len) or (overlap_len >= min_abs)\r\n\r\n    used_lines = set()\r\n\r\n    for i, c in enumerate(sel_curves):\r\n        dir1 = (c.GetEndPoint(1).Subtract(c.GetEndPoint(0))).Normalize()\r\n        for j, c2 in enumerate(sel_curves):\r\n            if i >= j or c2 in used_lines:\r\n                continue\r\n            dir2 = (c2.GetEndPoint(1).Subtract(c2.GetEndPoint(0))).Normalize()\r\n            if is_parallel(dir1, dir2):\r\n                d = line_offset_dist(c, c2)\r\n                for t in target_list:\r\n                    if abs(d - t) <= tol and lines_overlap_ratio_flexible(c, c2):\r\n                        mid = centerline_from_pair(c, c2)\r\n                        if mid and mid.Length >= min_thickness_ft:\r\n                            revit_lines.append(mid.ToProtoType())\r\n                            widths.append(round(t, 4))\r\n                            used_lines.add(c2)\r\n                        break\r\n\r\n    # ---- Part 2: Filtering / Merging ----\r\n    lines = list(revit_lines)\r\n    tol2 = 0.001  \r\n\r\n    def are_vectors_parallel(v1, v2, tol=tol2):\r\n        cross = v1.Cross(v2)\r\n        return cross.Length < tol\r\n\r\n    def is_point_on_line(line, pt, tol=tol2):\r\n        d1 = pt.DistanceTo(line.StartPoint)\r\n        d2 = pt.DistanceTo(line.EndPoint)\r\n        return abs((d1 + d2) - line.Length) < tol\r\n\r\n    def is_line_inside(l1, l2, tol=tol2):\r\n        return is_point_on_line(l1, l2.StartPoint, tol) and is_point_on_line(l1, l2.EndPoint, tol)\r\n\r\n    def is_collinear(l1, l2):\r\n        return are_vectors_parallel(l1.Direction, l2.Direction) and \\\r\n               (is_point_on_line(l1, l2.StartPoint) or is_point_on_line(l1, l2.EndPoint) or is_line_inside(l1, l2))\r\n\r\n    def merge_lines(l1, l2, tol=tol2):\r\n        pts = [l1.StartPoint, l1.EndPoint, l2.StartPoint, l2.EndPoint]\r\n        dir_vec = l1.Direction.Normalized()\r\n        def projection_value(pt):\r\n            return DSVector.ByTwoPoints(l1.StartPoint, pt).Dot(dir_vec)\r\n        pts_sorted = sorted(pts, key=projection_value)\r\n        if pts_sorted[0].DistanceTo(pts_sorted[-1]) < tol:\r\n            return None\r\n        return DynaLine.ByStartPointEndPoint(pts_sorted[0], pts_sorted[-1])\r\n\r\n    filtered = list(lines)\r\n    fwidths = list(widths)\r\n\r\n    i = 0\r\n    while i < len(filtered):\r\n        l1 = filtered[i]\r\n        j = i + 1\r\n        while j < len(filtered):\r\n            l2 = filtered[j]\r\n            if is_collinear(l1, l2):\r\n                merged = merge_lines(l1, l2)\r\n                if merged is not None:\r\n                    filtered[i] = merged\r\n                filtered.pop(j)\r\n                fwidths.pop(j)\r\n            else:\r\n                j += 1\r\n        i += 1\r\n\r\n    unique_widths = sorted(set(fwidths))\r\n\r\n    OUT = [filtered, fwidths, unique_widths]\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "6753aea6a6614231aaed87c38f9c5671",
+      "Inputs": [
+        {
+          "Id": "cc0ed97f69a44106a4ca401fd1e6299d",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "dfa0b3c03b8c4ce1b87542b7bf038dbc",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CodeBlockNodeModel, DynamoCore",
+      "NodeType": "CodeBlockNode",
+      "Code": "out[0];\nout[1];\nout[2];",
+      "Id": "db4760da96c44d55b9dc647cdcb41d57",
+      "Inputs": [
+        {
+          "Id": "1c9ab9aabcf246b4bb56146eef9a0f45",
+          "Name": "out",
+          "Description": "out",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "6e2b7e5815a7410a89f6b4c7b3b354fd",
+          "Name": "",
+          "Description": "Value of expression at line 1",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "68c78884827c4fcf88e6b6a7c75d84f6",
+          "Name": "",
+          "Description": "Value of expression at line 2",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "69d6c4963d4544c39d8239eedec5849f",
+          "Name": "",
+          "Description": "Value of expression at line 3",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Allows for DesignScript code to be authored directly"
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\n# Revit API\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import *\r\n\r\n# .NET collections\r\nclr.AddReference(\"System\")\r\nfrom System.Collections.Generic import List as GenericList\r\n\r\n# Dynamo geometry\r\nclr.AddReference(\"RevitNodes\")\r\nimport Revit\r\nclr.ImportExtensions(Revit.GeometryConversion)\r\n\r\n# Input: list of Walls\r\nwalls = UnwrapElement(IN[0])\r\ntolerance = 0.001\r\n\r\ndef vector_from_points(p1, p2):\r\n    return XYZ(p2.X - p1.X, p2.Y - p1.Y, p2.Z - p1.Z)\r\n\r\ndef are_collinear(l1, l2, tol=tolerance):\r\n    \"\"\"Check if two lines are parallel & very close (same baseline)\"\"\"\r\n    v1 = vector_from_points(l1.GetEndPoint(0), l1.GetEndPoint(1)).Normalize()\r\n    v2 = vector_from_points(l2.GetEndPoint(0), l2.GetEndPoint(1)).Normalize()\r\n    cross = v1.CrossProduct(v2)\r\n    if cross.GetLength() > tol:\r\n        return False\r\n\r\n    # also check perpendicular distance\r\n    p1 = l1.GetEndPoint(0)\r\n    p2 = l2.GetEndPoint(0)\r\n    normal = XYZ(-v1.Y, v1.X, 0)  # 2D normal\r\n    dist = abs(vector_from_points(p1, p2).DotProduct(normal))\r\n    return dist < tol  # only accept if nearly the same line\r\n\r\ndef projection_range(line, base, dir_vec):\r\n    \"\"\"Project line endpoints onto dir_vec axis\"\"\"\r\n    def proj(pt):\r\n        return vector_from_points(base, pt).DotProduct(dir_vec)\r\n    return sorted([proj(line.GetEndPoint(0)), proj(line.GetEndPoint(1))])\r\n\r\ndef overlap_check(l1, l2, tol=tolerance):\r\n    \"\"\"Check if one line lies fully within another (not just touching)\"\"\"\r\n    base = l1.GetEndPoint(0)\r\n    dir_vec = vector_from_points(l1.GetEndPoint(0), l1.GetEndPoint(1)).Normalize()\r\n    r1 = projection_range(l1, base, dir_vec)\r\n    r2 = projection_range(l2, base, dir_vec)\r\n\r\n    # r2 fully inside r1 → overlap\r\n    if r1[0] - tol <= r2[0] and r2[1] <= r1[1] + tol:\r\n        return True\r\n    # r1 fully inside r2\r\n    if r2[0] - tol <= r1[0] and r1[1] <= r2[1] + tol:\r\n        return True\r\n    return False\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nto_delete = []\r\ni = 0\r\nwhile i < len(walls):\r\n    w1 = walls[i]\r\n    l1 = w1.Location.Curve\r\n    j = i + 1\r\n    while j < len(walls):\r\n        w2 = walls[j]\r\n        l2 = w2.Location.Curve\r\n\r\n        if are_collinear(l1, l2) and overlap_check(l1, l2):\r\n            # delete shorter one\r\n            if l1.Length >= l2.Length:\r\n                to_delete.append(w2.Id)\r\n                walls.pop(j)\r\n            else:\r\n                to_delete.append(w1.Id)\r\n                walls.pop(i)\r\n                j = i  # reset\r\n        else:\r\n            j += 1\r\n    i += 1\r\n\r\nif to_delete:\r\n    ids = GenericList[ElementId]()\r\n    for id in to_delete:\r\n        ids.Add(id)\r\n    doc.Delete(ids)\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\nOUT = walls\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "2863c6ccfa48402cbb3dd8bc9a60f515",
+      "Inputs": [
+        {
+          "Id": "850e7e8f4e9b4dacb7d4e46924206ebe",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "4dc1e5dc44014422b756240ad1ef7aff",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [
+    {
+      "Start": "bb46ad144e514027ab5ea8bd176a88ff",
+      "End": "621cbee0581e471a9d03f916610ed3e9",
+      "Id": "489cdd6331f4471290cc045721b8b4df",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "8e03666793844562a8d6d577c6198584",
+      "End": "1f63ec098a524bb1a21d3f04d1e1f290",
+      "Id": "428582d5bf724ba6a8e67d1d752dcb82",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "5325cde529944e018c3c3ed11d69ba7b",
+      "End": "850e7e8f4e9b4dacb7d4e46924206ebe",
+      "Id": "e03ea23fa9f34e938053b477074cc968",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "dfa0b3c03b8c4ce1b87542b7bf038dbc",
+      "End": "1c9ab9aabcf246b4bb56146eef9a0f45",
+      "Id": "196075248f4b484ca9abe6f134982d5f",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "6e2b7e5815a7410a89f6b4c7b3b354fd",
+      "End": "857eca6fef87403a9266b60ea0996529",
+      "Id": "043853d9846f41e4954660beff4d282e",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "68c78884827c4fcf88e6b6a7c75d84f6",
+      "End": "fe48eb7c48284efabd59631b7ce01435",
+      "Id": "30b48d336e7845938690493fa788db75",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "69d6c4963d4544c39d8239eedec5849f",
+      "End": "44b08902aa1c4cb387d29f7db63d54ae",
+      "Id": "ea5c8c096e874ee9a61125f4982c31dd",
+      "IsHidden": "False"
+    }
+  ],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.17",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "4.0",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.17.0.3472",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Name": "Wall_Duplication",
+        "ShowGeometry": true,
+        "Id": "90c3979c77cd42b2a77c25ff372af064",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 1410.8518198308761,
+        "Y": 1117.1965229618013
+      },
+      {
+        "Name": "Wall_Thicknes_Assignment_to_Dynamoline",
+        "ShowGeometry": true,
+        "Id": "5ed6a7f8ba6e4abd9f8a7686fddb266e",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 1678.2202469281224,
+        "Y": 1032.8592547551871
+      },
+      {
+        "Name": "Wall Creation",
+        "ShowGeometry": true,
+        "Id": "20a774bc612d45f7b806fde28c050663",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 2127.1632375829381,
+        "Y": 813.283480168688
+      },
+      {
+        "Name": "Centerline_Width_Unique",
+        "ShowGeometry": true,
+        "Id": "6753aea6a6614231aaed87c38f9c5671",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 803.50438143143788,
+        "Y": 956.35613366044151
+      },
+      {
+        "Name": "Code Block",
+        "ShowGeometry": true,
+        "Id": "db4760da96c44d55b9dc647cdcb41d57",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 1125.4381316592396,
+        "Y": 957.47582962491742
+      },
+      {
+        "Name": "Delete Overlapping Walls",
+        "ShowGeometry": true,
+        "Id": "2863c6ccfa48402cbb3dd8bc9a60f515",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 2406.5588281306618,
+        "Y": 768.63064335685783
+      }
+    ],
+    "Annotations": [],
+    "X": -374.27701146845322,
+    "Y": -194.81540859346256,
+    "Zoom": 0.506541623242649
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "Uuid": "30c30444-4ffb-4d94-9deb-a915bdf4654b",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "script",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import *\r\n\r\nclr.AddReference(\"RevitAPIUI\")\r\nfrom Autodesk.Revit.UI import UIDocument, Selection\r\n\r\n# --- Windows Forms for input dialog ---\r\nclr.AddReference(\"System.Windows.Forms\")\r\nfrom System.Windows.Forms import Form, Label, TextBox, Button, DialogResult, MessageBox, Application\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\nuidoc = DocumentManager.Instance.CurrentUIApplication.ActiveUIDocument\r\n\r\n# --- Popup to ask for wall thickness ---\r\nclass ThicknessForm(Form):\r\n    def __init__(self):\r\n        self.Text = \"Enter Wall Thickness (inches)\"\r\n        self.Width = 300\r\n        self.Height = 125\r\n\r\n        self.label = Label()\r\n        self.label.Text = \"Wall thickness (inches):\"\r\n        self.label.Top = 10\r\n        self.label.Left = 10\r\n        self.label.Width = 260\r\n        self.Controls.Add(self.label)\r\n\r\n        self.textbox = TextBox()\r\n        self.textbox.Top = 34\r\n        self.textbox.Left = 10\r\n        self.textbox.Width = 260\r\n        self.Controls.Add(self.textbox)\r\n\r\n        self.ok_button = Button()\r\n        self.ok_button.Text = \"OK\"\r\n        self.ok_button.Top = 60\r\n        self.ok_button.Left = 110\r\n        self.ok_button.DialogResult = DialogResult.OK\r\n        self.Controls.Add(self.ok_button)\r\n\r\n        self.AcceptButton = self.ok_button\r\n\r\nform = ThicknessForm()\r\nif form.ShowDialog() == DialogResult.OK:\r\n    try:\r\n        target_thickness_in = float(form.textbox.Text)\r\n    except:\r\n        MessageBox.Show(\"Invalid input. Using default thickness 8 inches.\")\r\n        target_thickness_in = 8.0\r\nelse:\r\n    # Cancel pressed\r\n    target_thickness_in = 8.0\r\n\r\ntarget_thickness_ft = target_thickness_in / 12.0  # Convert to feet\r\n\r\n# --- Helper to get WallType name safely ---\r\ndef get_type_name(wt):\r\n    try:\r\n        name = wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString()\r\n        if name:\r\n            return name\r\n        else:\r\n            return wt.Name\r\n    except:\r\n        return wt.Name\r\n\r\n# --- Step 1: Pick stacked wall instance ---\r\npicked_ref = uidoc.Selection.PickObject(Selection.ObjectType.Element, \"Select a stacked wall instance\")\r\nwall_inst = doc.GetElement(picked_ref.ElementId)\r\n\r\nsegments_info = []\r\n\r\n# --- Step 2: Get stacked wall segments ---\r\nif wall_inst.WallType.Kind == WallKind.Stacked:\r\n    seg_ids = wall_inst.GetStackedWallMemberIds()\r\n    \r\n    for idx, seg_id in enumerate(seg_ids):\r\n        seg_inst = doc.GetElement(seg_id)\r\n        if seg_inst:\r\n            seg_wt_type = seg_inst.WallType  # Ensure WallType, not instance\r\n            try:\r\n                height_param = seg_inst.get_Parameter(BuiltInParameter.WALL_USER_HEIGHT_PARAM)\r\n                seg_height = height_param.AsDouble() if height_param else None\r\n            except:\r\n                seg_height = None\r\n\r\n            segments_info.append({\r\n                \"index\": idx,\r\n                \"wall_type\": seg_wt_type,  # WallType for duplication\r\n                \"type_name\": get_type_name(seg_wt_type),\r\n                \"height_ft\": seg_height\r\n            })\r\n\r\n# --- Step 3: Duplicate basic walls ---\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nexisting_names = [get_type_name(wt) for wt in FilteredElementCollector(doc).OfClass(WallType).ToElements()]\r\nduplicated_basic_wts = []\r\n\r\ndef duplicate_basic_wall(base_wt, target_width_ft):\r\n    base_name = get_type_name(base_wt)\r\n    new_name = \"{}_{:.2f}in\".format(base_name, target_width_ft * 12)\r\n    \r\n    # Make name unique\r\n    counter = 1\r\n    final_name = new_name\r\n    while final_name in existing_names:\r\n        final_name = \"{} ({})\".format(new_name, counter)\r\n        counter += 1\r\n\r\n    new_wt = base_wt.Duplicate(final_name)\r\n    \r\n    cs = new_wt.GetCompoundStructure()\r\n    if cs:\r\n        old_width = cs.GetWidth()\r\n        if old_width > 0:\r\n            scale = target_width_ft / old_width\r\n            for i in range(cs.LayerCount):\r\n                cs.SetLayerWidth(i, cs.GetLayerWidth(i) * scale)\r\n            new_wt.SetCompoundStructure(cs)\r\n    \r\n    existing_names.append(final_name)\r\n    return new_wt\r\n\r\n# Duplicate all segment wall types\r\nfor seg in segments_info:\r\n    dup_wt = duplicate_basic_wall(seg[\"wall_type\"], target_thickness_ft)\r\n    duplicated_basic_wts.append(dup_wt)\r\n\r\n# --- Step 4: Duplicate stacked wall type ---\r\nstacked_wt = wall_inst.WallType\r\nnew_stacked_name = \"{}_{:.2f}in\".format(get_type_name(stacked_wt), target_thickness_in)\r\ncounter = 1\r\nfinal_stacked_name = new_stacked_name\r\nwhile final_stacked_name in existing_names:\r\n    final_stacked_name = \"{} ({})\".format(new_stacked_name, counter)\r\n    counter += 1\r\n\r\nnew_stacked = stacked_wt.Duplicate(final_stacked_name)\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\n# --- Step 5: Output mapping for manual assignment ---\r\nsegment_mapping = [{\"segment_index\": seg[\"index\"], \"duplicated_wall_name\": get_type_name(dup_wt)}\r\n                   for seg, dup_wt in zip(segments_info, duplicated_basic_wts)]\r\n\r\n# --- Output ---\r\nOUT = {\r\n    \"duplicated_basic_walls\": [get_type_name(wt) for wt in duplicated_basic_wts],\r\n    \"duplicated_stacked_wall\": get_type_name(new_stacked),\r\n    \"segment_mapping\": segment_mapping\r\n}\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "038c842a058745f8a1b2bd0e80f8c2a2",
+      "Inputs": [
+        {
+          "Id": "71c2b3eb06fc4a709f9b2e1bee30d308",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "7f09f547480d4688a01ef503df5ac042",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.17",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "4.0",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": false,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.17.0.3472",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Name": "Python Script",
+        "ShowGeometry": true,
+        "Id": "038c842a058745f8a1b2bd0e80f8c2a2",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 389.21144786513082,
+        "Y": 348.3175195164427
+      }
+    ],
+    "Annotations": [],
+    "X": -237.6635000068739,
+    "Y": -276.15275967859912,
+    "Zoom": 1.2650157567061115
+  }
+}

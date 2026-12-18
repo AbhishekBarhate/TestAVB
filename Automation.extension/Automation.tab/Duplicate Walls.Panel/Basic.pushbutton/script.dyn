@@ -1,0 +1,773 @@
+{
+  "Uuid": "60e9906b-e4dc-43da-90d4-f824705bbec8",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "script",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\nclr.AddReference(\"RevitAPI\")\r\nclr.AddReference(\"RevitServices\")\r\n\r\nfrom Autodesk.Revit.DB import *\r\nfrom Autodesk.Revit.UI import Selection\r\nfrom RevitServices.Persistence import DocumentManager\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\nuidoc = DocumentManager.Instance.CurrentUIApplication.ActiveUIDocument\r\n\r\n# --------------------------\r\n# 1. USER SELECTS MULTIPLE BASIC WALLS\r\ntry:\r\n    refs = uidoc.Selection.PickObjects(Selection.ObjectType.Element, \"Select multiple basic walls\")\r\n    selected_walls = []\r\n    for r in refs:\r\n        wall = doc.GetElement(r)\r\n        try:\r\n            if wall.WallType.Kind == WallKind.Basic:\r\n                selected_walls.append(wall)\r\n        except:\r\n            pass  # ignore walls we cannot read\r\nexcept:\r\n    selected_walls = []\r\n\r\nif not selected_walls:\r\n    OUT = [], [], []\r\n    quit()\r\n\r\n# --------------------------\r\n# 2. GET WALL THICKNESS AND LOCATION\r\ndef get_wall_thickness(wall):\r\n    wall_type = doc.GetElement(wall.GetTypeId())\r\n    cs = wall_type.GetCompoundStructure()\r\n    if cs:\r\n        return cs.GetWidth()  # thickness in feet\r\n    return 0.0\r\n\r\ndef get_wall_location(wall):\r\n    loc = wall.Location\r\n    if isinstance(loc, LocationCurve):\r\n        curve = loc.Curve\r\n        start = curve.GetEndPoint(0)\r\n        end = curve.GetEndPoint(1)\r\n        return (start, end)\r\n    return None\r\n\r\nwall_info = []\r\nwall_thicknesses = []\r\n\r\nfor wall in selected_walls:\r\n    thickness = get_wall_thickness(wall)\r\n    location = get_wall_location(wall)\r\n    wall_info.append({\r\n        \"WallId\": wall.Id.IntegerValue,\r\n        \"Thickness_ft\": thickness,\r\n        \"Location\": location\r\n    })\r\n    wall_thicknesses.append(thickness)\r\n\r\n# --------------------------\r\n# 3. UNIQUE THICKNESS VALUES\r\nunique_thicknesses = sorted(list(set(wall_thicknesses)))  # sort ascending\r\n\r\n# --------------------------\r\n# 4. OUTPUT\r\nOUT = wall_info, wall_thicknesses, unique_thicknesses\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "9ba1d167d18948318ae7329a13105f55",
+      "Inputs": [
+        {
+          "Id": "679da9b1233342909aff406ccbc1fec0",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "1cd186b41a524ccc9b1f2034b52775c6",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CodeBlockNodeModel, DynamoCore",
+      "NodeType": "CodeBlockNode",
+      "Code": "out[0];\nout[1];\nout[2];",
+      "Id": "3710dc7739614860a1b362ef9f57bfb3",
+      "Inputs": [
+        {
+          "Id": "fb16b6f93d9b4f93b58b3f4866c1b8f2",
+          "Name": "out",
+          "Description": "out",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "340804dcef4245f095a32a9e5f1e06b0",
+          "Name": "",
+          "Description": "Value of expression at line 1",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "60463575e8ee473a9f2ce9d6c12f6d97",
+          "Name": "",
+          "Description": "Value of expression at line 2",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "03f5f60a490449ba984d1aadb6dd5e24",
+          "Name": "",
+          "Description": "Value of expression at line 3",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Allows for DesignScript code to be authored directly"
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import *\r\n\r\nclr.AddReference(\"System.Windows.Forms\")\r\nfrom System.Windows.Forms import Form, ComboBox, Button, DialogResult\r\n\r\n# Current document\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\n# Collect all wall types\r\nwall_types = FilteredElementCollector(doc).OfClass(WallType).ToElements()\r\nwall_type_names = [wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString() for wt in wall_types]\r\n\r\n# --- Simple dropdown form ---\r\nclass WallTypeSelector(Form):\r\n    def __init__(self):\r\n        self.Text = \"Select Wall Type\"\r\n        self.Width = 300\r\n        self.Height = 120\r\n        \r\n        self.cb = ComboBox()\r\n        self.cb.Parent = self\r\n        self.cb.Width = 250\r\n        self.cb.Items.AddRange(wall_type_names)\r\n        self.cb.SelectedIndex = 0\r\n        self.cb.Top = 10\r\n        self.cb.Left = 10\r\n        \r\n        btn = Button()\r\n        btn.Text = \"OK\"\r\n        btn.Parent = self\r\n        btn.Top = 40\r\n        btn.Left = 100\r\n        btn.DialogResult = DialogResult.OK\r\n        self.AcceptButton = btn\r\n\r\nform = WallTypeSelector()\r\nif form.ShowDialog() == DialogResult.OK:\r\n    selected_name = form.cb.SelectedItem\r\n    selected_wt = next(\r\n        wt for wt in wall_types\r\n        if wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString() == selected_name\r\n    )\r\nelse:\r\n    selected_wt = None\r\n\r\nresult = []\r\n\r\nif selected_wt:\r\n    TransactionManager.Instance.EnsureInTransaction(doc)\r\n    \r\n    existing_names = [wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString() for wt in wall_types]\r\n    \r\n    def safe_duplicate(base_wt, new_name, width_in_feet):\r\n        \"\"\"Duplicate wall type, adjust total thickness to target width\"\"\"\r\n        final_name = new_name\r\n        counter = 1\r\n        while final_name in existing_names:\r\n            final_name = \"{} ({})\".format(new_name, counter)\r\n            counter += 1\r\n        new_wt = base_wt.Duplicate(final_name)\r\n        \r\n        # Convert width to feet (Revit internal unit is feet)\r\n        target_width = width_in_feet\r\n        \r\n        # Get compound structure\r\n        cs = new_wt.GetCompoundStructure()\r\n        if cs:\r\n            # Scale layers proportionally to match new width\r\n            old_width = cs.GetWidth()\r\n            if old_width > 0:\r\n                scale = target_width / old_width\r\n                layer_count = cs.LayerCount\r\n                for i in range(layer_count):\r\n                    thickness = cs.GetLayerWidth(i)\r\n                    cs.SetLayerWidth(i, thickness * scale)\r\n                new_wt.SetCompoundStructure(cs)\r\n        \r\n        existing_names.append(final_name)\r\n        return new_wt\r\n    \r\n    # IN[0] contains the list of target wall thicknesses in decimal feet\r\n    target_widths = IN[0]\r\n    \r\n    for w in target_widths:\r\n        # Check if a wall of this width already exists\r\n        wt_existing = next(\r\n            (wt for wt in wall_types if \"{}\".format(round(w, 4)) in wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString()),\r\n            None\r\n        )\r\n        if not wt_existing:\r\n            safe_duplicate(selected_wt, \"{}_{:.4f}ft\".format(selected_name, w), w)\r\n    \r\n    TransactionManager.Instance.TransactionTaskDone()\r\n    \r\n    # Output names of all wall types now matching the target widths\r\n    result = [\r\n        wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString()\r\n        for wt in FilteredElementCollector(doc).OfClass(WallType).ToElements()\r\n        if any(\"{:.4f}ft\".format(w) in wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString() for w in target_widths)\r\n    ]\r\n\r\nOUT = result\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "3994f4a0184141eaa595207c78206f3a",
+      "Inputs": [
+        {
+          "Id": "99bf360511a7455886fbdea9f4810764",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "92a7b87c3e8940cb98481ecee3adbc84",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import *\r\n\r\n# Inputs\r\nthicknesses = IN[0]  # list of target thickness (ft)\r\nwall_names = IN[1]   # list of wall type names (strings)\r\n\r\n# Collect all wall types from document\r\nwall_types = FilteredElementCollector(doc).OfClass(WallType).ToElements()\r\n\r\n# Build dict {name: thickness}\r\nwall_data = {}\r\nfor wt in wall_types:\r\n    name = wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString()\r\n    if name in wall_names:\r\n        try:\r\n            width = wt.get_Parameter(BuiltInParameter.WALL_ATTR_WIDTH_PARAM).AsDouble()  # in feet\r\n            wall_data[name] = width\r\n        except:\r\n            pass\r\n\r\n# Function to find closest wall type by thickness\r\ndef find_closest_wall(target, wall_dict):\r\n    best = None\r\n    min_diff = 1e9\r\n    for n, w in wall_dict.items():\r\n        diff = abs(target - w)\r\n        if diff < min_diff:\r\n            min_diff = diff\r\n            best = n\r\n    return best\r\n\r\n# Map each required thickness to closest wall name\r\nresult = [find_closest_wall(t, wall_data) for t in thicknesses]\r\n\r\nOUT = result\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "419ac1db37fc47c0bfffe7be1731bfa4",
+      "Inputs": [
+        {
+          "Id": "aea9588469b5466ca52ba3bfdae6e408",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "24d64f2393474bd2a5fcba341a7b79e8",
+          "Name": "IN[1]",
+          "Description": "Input #1",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "272771393cbd41c6a94a4cffd7e0a844",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import *\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\n# IN[0]: wall details (list of dicts with WallId, Thickness_ft, Location)\r\n# IN[1]: target wall type names (list of strings)\r\n\r\nwall_details_input = IN[0]\r\ntarget_wall_type_names = IN[1]\r\n\r\n# Flatten inputs if nested\r\nwall_details = wall_details_input[0] if isinstance(wall_details_input[0], list) else wall_details_input\r\ntarget_names = target_wall_type_names[0] if isinstance(target_wall_type_names[0], list) else target_wall_type_names\r\n\r\n# Collect all wall types\r\nall_wall_types = {wt.get_Parameter(BuiltInParameter.SYMBOL_NAME_PARAM).AsString(): wt\r\n                  for wt in FilteredElementCollector(doc).OfClass(WallType).ToElements()}\r\n\r\n# Start transaction\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\ncreated_walls = []\r\nfailed_walls = []\r\n\r\nfor wall_info, target_name in zip(wall_details, target_names):\r\n    loc = wall_info.get(\"Location\")\r\n    thickness = wall_info.get(\"Thickness_ft\")\r\n    wall_id = wall_info.get(\"WallId\")\r\n    \r\n    if not loc or len(loc) != 2:\r\n        failed_walls.append((wall_id, \"Invalid location\"))\r\n        continue\r\n    \r\n    start_pt, end_pt = loc\r\n    wall_type = all_wall_types.get(target_name)\r\n    \r\n    if not wall_type:\r\n        failed_walls.append((wall_id, f\"WallType '{target_name}' not found\"))\r\n        continue\r\n    \r\n    # Get original wall for level and structural properties\r\n    original_wall = doc.GetElement(ElementId(wall_id))\r\n    if not original_wall:\r\n        failed_walls.append((wall_id, \"Original wall not found\"))\r\n        continue\r\n    \r\n    level = original_wall.LevelId\r\n    height = original_wall.get_Parameter(BuiltInParameter.WALL_USER_HEIGHT_PARAM).AsDouble()\r\n    base_offset = original_wall.get_Parameter(BuiltInParameter.WALL_BASE_OFFSET).AsDouble()\r\n    structural = original_wall.get_Parameter(BuiltInParameter.WALL_STRUCTURAL_SIGNIFICANT).AsInteger() == 1\r\n    \r\n    # Delete the old wall\r\n    doc.Delete(ElementId(wall_id))\r\n    \r\n    # Create the new wall\r\n    line = Line.CreateBound(start_pt, end_pt)\r\n    try:\r\n        new_wall = Wall.Create(doc, line, wall_type.Id, level, height, base_offset, False, structural)\r\n        created_walls.append(new_wall.Id.IntegerValue)\r\n    except Exception as e:\r\n        failed_walls.append((wall_id, str(e)))\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\nOUT = created_walls, failed_walls\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "3a058feea1064a91bbe292aa6808589c",
+      "Inputs": [
+        {
+          "Id": "3e5f04f2756846a98b06d7cb24921ec6",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "c7d58cfd7ec243d6922467de290473b9",
+          "Name": "IN[1]",
+          "Description": "Input #1",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "740d9b1320504d35afe2c698b2da02a7",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import *\r\n\r\nclr.AddReference(\"RevitNodes\")\r\nimport Revit\r\nclr.ImportExtensions(Revit.Elements)\r\n\r\nclr.AddReference(\"RevitServices\")\r\nimport RevitServices\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\nitems = UnwrapElement(IN[0])\r\nnames = IN[1]\r\n\r\ndef SetElementName(item, name):\r\n\t# family parameters\r\n\tif item.GetType().ToString() == \"Autodesk.Revit.DB.FamilyParameter\":\r\n\t\ttry: \r\n\t\t\tdoc.FamilyManager.RenameParameter(item, name)\r\n\t\t\treturn True\r\n\t\texcept: return False\r\n\t# regular revit worksets\r\n\telif item.GetType().ToString() ==\"Autodesk.Revit.DB.Workset\":\r\n\t\ttry: \r\n\t\t\tdoc.GetWorksetTable().RenameWorkset(doc, item.Id, name)\r\n\t\t\treturn True\r\n\t\texcept: return False\r\n\t# non-OOTB implementations (3rd perty e.g. archi-lab)\r\n\telif \"Workset\" in item.GetType().ToString():\r\n\t\ttry: \r\n\t\t\tdoc.GetWorksetTable().RenameWorkset(doc, WorksetId(item.Id), name)\r\n\t\t\treturn True\r\n\t\texcept: return False\r\n\t# everything else that has a name property\r\n\telse:\r\n\t\ttry: \r\n\t\t\titem.Name = name\r\n\t\t\treturn True\r\n\t\texcept: return False\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\nif isinstance(IN[0], list):\r\n\tif isinstance(names, list): OUT = [SetElementName(x, y) for x, y in zip(items, names)]\r\n\telse: OUT = [SetElementName(x, names) for x in items]\r\nelse:\r\n\tif isinstance(names, list): OUT = SetElementName(items, names[0])\r\n\telse: OUT = SetElementName(items, names)\r\nTransactionManager.Instance.TransactionTaskDone()",
+      "Engine": "IronPython2",
+      "EngineName": "IronPython2",
+      "VariableInputPorts": true,
+      "Id": "66ed39cb29c4432387e36c0d1836a092",
+      "Inputs": [
+        {
+          "Id": "669f8e0808ba4a0383223435fefe7d9b",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "bc95751bd3024f1b9d333c260377a37a",
+          "Name": "IN[1]",
+          "Description": "Input #1",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "25625e3da7254873b5fbbd20bcfde713",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import re\r\n\r\n# Input: list of strings\r\ninput_strings = IN[0]\r\n\r\noutput_strings = []\r\n\r\nfor s in input_strings:\r\n    if s:\r\n        # 1. Replace underscores with spaces\r\n        s = s.replace(\"_\", \" \")\r\n        \r\n        # 2. Replace \"ft\" with \"in\"\r\n        s = s.replace(\"ft\", \"in\")\r\n        \r\n        # 3. Find decimal numbers only and multiply by 12\r\n        def convert_decimal_to_in(match):\r\n            num_str = match.group()\r\n            if '.' in num_str:  # only float numbers\r\n                try:\r\n                    num = float(num_str)\r\n                    return str(int(round(num * 12)))\r\n                except:\r\n                    return num_str\r\n            else:\r\n                return num_str  # leave whole numbers unchanged\r\n        \r\n        # regex to find numbers (integers and decimals)\r\n        s = re.sub(r'\\d+\\.?\\d*', convert_decimal_to_in, s)\r\n        \r\n        output_strings.append(s)\r\n    else:\r\n        output_strings.append(s)\r\n\r\nOUT = output_strings\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "d1edb0b1f5f543a084d84698f7a998fe",
+      "Inputs": [
+        {
+          "Id": "d63fdda28294449e85d70b8bd7724944",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "86211416dd1e4672bff2f9aac451d996",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\nclr.AddReference('RevitServices')\r\nfrom RevitServices.Persistence import DocumentManager\r\n\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import *\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\n# Input: list of FamilyType elements\r\ninput_types = IN[0]\r\n\r\nelement_names = []\r\n\r\nfor ftype in input_types:\r\n    try:\r\n        if ftype:\r\n            element_names.append(ftype.Name)\r\n    except:\r\n        element_names.append(None)\r\n\r\nOUT = element_names\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "2e1f3d080d114ba7b9ed3b60d067ca62",
+      "Inputs": [
+        {
+          "Id": "577e0ad3003b4075a4aca8dad272c00c",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "e0abd289079f4ed696a65ab0ea29a890",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import System\r\nimport clr\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import *\r\n\r\nclr.AddReference(\"RevitServices\")\r\nimport RevitServices\r\nfrom RevitServices.Persistence import DocumentManager\r\n\r\ndef ElementTypesByCategory(bic, doc):\r\n\tcollector = FilteredElementCollector(doc).OfCategory(bic).WhereElementIsElementType()\r\n\treturn collector.ToElements()\r\n\r\ninputdoc = UnwrapElement(IN[2])\r\nif not inputdoc: doc = DocumentManager.Instance.CurrentDBDocument\r\nelif inputdoc.GetType().ToString() == \"Autodesk.Revit.DB.RevitLinkInstance\": doc = inputdoc.GetLinkDocument()\r\nelif inputdoc.GetType().ToString() == \"Autodesk.Revit.DB.Document\": doc = inputdoc\r\nelse: doc = DocumentManager.Instance.CurrentDBDocument\r\n\r\nif isinstance(IN[0], list): OUT = [ElementTypesByCategory(x, doc) for x in IN[0]]\r\nelse: OUT = ElementTypesByCategory(IN[0], doc)",
+      "Engine": "IronPython2",
+      "EngineName": "IronPython2",
+      "VariableInputPorts": true,
+      "Id": "3d81b3a3a6b64605a0d090361d79cf8e",
+      "Inputs": [
+        {
+          "Id": "6d6716f6ba71438a94661e0657d09b5f",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "0ceee67b819547dba4c59e0f69e9ffc3",
+          "Name": "IN[1]",
+          "Description": "Input #1",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "4897d56a3676486a8c7b78316438cc56",
+          "Name": "IN[2]",
+          "Description": "Input #2",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "84f345b369ac4563a3772a51cde6aeb5",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\nclr.AddReference('RevitServices')\r\nfrom RevitServices.Persistence import DocumentManager\r\n\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import *\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\n# Input: list of element ids\r\ninput_ids = IN[0]\r\n\r\nall_walls = True  # assume all are walls initially\r\n\r\nfor eid in input_ids:\r\n    try:\r\n        if isinstance(eid, int):\r\n            eid = ElementId(eid)\r\n        elem = doc.GetElement(eid)\r\n        if elem:\r\n            cat = elem.Category\r\n            # If element has no Category, try its type\r\n            if not cat:\r\n                elem_type = doc.GetElement(elem.GetTypeId())\r\n                if elem_type and elem_type.Category:\r\n                    cat = elem_type.Category\r\n            # Check if category is Walls\r\n            if not cat or cat.Name != \"Walls\":\r\n                all_walls = False\r\n                break\r\n        else:\r\n            all_walls = False\r\n            break\r\n    except:\r\n        all_walls = False\r\n        break\r\n\r\nOUT = all_walls\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "aafddc1b7837469a9a73e9f6ee65b0f0",
+      "Inputs": [
+        {
+          "Id": "869a0c7a9e7e48d2892d28e676b050d2",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "1b82d9ca5ea24eb585281826977dcecd",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import System\r\nimport clr\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import *\r\n\r\nclr.AddReference(\"RevitNodes\")\r\nimport Revit\r\nclr.ImportExtensions(Revit.Elements)\r\n\r\nclr.AddReference(\"RevitServices\")\r\nimport RevitServices\r\nfrom RevitServices.Persistence import DocumentManager\r\n\r\ndef GetBicFromInput(var):\t\r\n\tif var:\r\n\t\tcattype = var.GetType().ToString()\r\n\t\tif cattype == \"Revit.Elements.Category\": return System.Enum.ToObject(BuiltInCategory, var.Id)\r\n\t\telif cattype == \"Autodesk.Revit.DB.BuiltInCategory\": return var\r\n\t\telif cattype == \"System.String\": \r\n\t\t\tfound = [x for x in bics if x.ToString() == var]\r\n\t\t\tif len(found) > 0: return found[0]\r\n\t\telse: return None\r\n\telse: return None\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\nbics = System.Enum.GetValues(BuiltInCategory)\r\n\r\nif isinstance(IN[0], list): OUT = [GetBicFromInput(x) for x in IN[0]]\r\nelse: OUT = GetBicFromInput(IN[0])",
+      "Engine": "IronPython2",
+      "EngineName": "IronPython2",
+      "VariableInputPorts": true,
+      "Id": "f72ae15adb684ddc825ef5080c5db277",
+      "Inputs": [
+        {
+          "Id": "01636d52ae114e2ebd3cd0526daa6155",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "6071c21729c9417c8c5cfbdc68a022f3",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CodeBlockNodeModel, DynamoCore",
+      "NodeType": "CodeBlockNode",
+      "Code": "out[0];\nout[1];",
+      "Id": "7056e24ecec648199bc8f6b0ca88db79",
+      "Inputs": [
+        {
+          "Id": "84292644df1f43e29a0a44e06f1acd9d",
+          "Name": "out",
+          "Description": "out",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "8404dc7d4fda45799704e3b91735f0f0",
+          "Name": "",
+          "Description": "Value of expression at line 1",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "816138c983874644a3b517c287d8c8a8",
+          "Name": "",
+          "Description": "Value of expression at line 2",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Allows for DesignScript code to be authored directly"
+    },
+    {
+      "ConcreteType": "DSRevitNodesUI.Categories, DSRevitNodesUI",
+      "SelectedIndex": 725,
+      "SelectedString": "OST_Walls",
+      "NodeType": "ExtensionNode",
+      "Id": "7a6ff13b145c410e9677ac73778d1b58",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "0b4de2e2136b449a9320b4aec53efe30",
+          "Name": "Category",
+          "Description": "The selected Category.",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "All built-in categories."
+    }
+  ],
+  "Connectors": [
+    {
+      "Start": "1cd186b41a524ccc9b1f2034b52775c6",
+      "End": "fb16b6f93d9b4f93b58b3f4866c1b8f2",
+      "Id": "32ea724b556f4b29bb71233ceb6d1f51",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "340804dcef4245f095a32a9e5f1e06b0",
+      "End": "3e5f04f2756846a98b06d7cb24921ec6",
+      "Id": "741299f483704afca09d251f34cfa4ae",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "60463575e8ee473a9f2ce9d6c12f6d97",
+      "End": "aea9588469b5466ca52ba3bfdae6e408",
+      "Id": "b9a5e3ca4cdb4f6b875192d905da60b1",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "03f5f60a490449ba984d1aadb6dd5e24",
+      "End": "99bf360511a7455886fbdea9f4810764",
+      "Id": "75e031809e2d456b9490711d1aec39d8",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "92a7b87c3e8940cb98481ecee3adbc84",
+      "End": "24d64f2393474bd2a5fcba341a7b79e8",
+      "Id": "a8fb14c6a7ea4c8ba7d161e6e35ae5ef",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "272771393cbd41c6a94a4cffd7e0a844",
+      "End": "c7d58cfd7ec243d6922467de290473b9",
+      "Id": "14eb3bbff10146608e601eb4b68e6e76",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "740d9b1320504d35afe2c698b2da02a7",
+      "End": "84292644df1f43e29a0a44e06f1acd9d",
+      "Id": "f3ba0eddd94e447195199bb5813d6994",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "86211416dd1e4672bff2f9aac451d996",
+      "End": "bc95751bd3024f1b9d333c260377a37a",
+      "Id": "ff485415264c4e32be27e05f1c2d007a",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "e0abd289079f4ed696a65ab0ea29a890",
+      "End": "d63fdda28294449e85d70b8bd7724944",
+      "Id": "6fb63c90db3741e7ae64c0a30c83e932",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "84f345b369ac4563a3772a51cde6aeb5",
+      "End": "669f8e0808ba4a0383223435fefe7d9b",
+      "Id": "0ef4cc82ba8e4736af7821fff2de33b5",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "84f345b369ac4563a3772a51cde6aeb5",
+      "End": "577e0ad3003b4075a4aca8dad272c00c",
+      "Id": "a6c87a7a0f4044e6bb68f041a8c65b21",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "1b82d9ca5ea24eb585281826977dcecd",
+      "End": "0ceee67b819547dba4c59e0f69e9ffc3",
+      "Id": "c92447bc740b4e8093bb464b1e8f5f20",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "6071c21729c9417c8c5cfbdc68a022f3",
+      "End": "6d6716f6ba71438a94661e0657d09b5f",
+      "Id": "aa3f6dc177aa47399ab35e347cdbfa2f",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "8404dc7d4fda45799704e3b91735f0f0",
+      "End": "869a0c7a9e7e48d2892d28e676b050d2",
+      "Id": "f33cb0ae82d048ec94cfe3931cf9bb34",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "0b4de2e2136b449a9320b4aec53efe30",
+      "End": "01636d52ae114e2ebd3cd0526daa6155",
+      "Id": "9499d9086ee04c8d9fa2caba48969dda",
+      "IsHidden": "False"
+    }
+  ],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.17",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "4.0",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.17.0.3472",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Name": "Wall_Selection",
+        "ShowGeometry": true,
+        "Id": "9ba1d167d18948318ae7329a13105f55",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 381.696606352496,
+        "Y": 142.721889648701
+      },
+      {
+        "Name": "Code Block",
+        "ShowGeometry": true,
+        "Id": "3710dc7739614860a1b362ef9f57bfb3",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 649.72774761130609,
+        "Y": 140.33850526349514
+      },
+      {
+        "Name": "Duplicate_Walls",
+        "ShowGeometry": true,
+        "Id": "3994f4a0184141eaa595207c78206f3a",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 902.417868806735,
+        "Y": 279.632511312818
+      },
+      {
+        "Name": "Assigning_Wall_Thickness",
+        "ShowGeometry": true,
+        "Id": "419ac1db37fc47c0bfffe7be1731bfa4",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 1186.07502849333,
+        "Y": 180.478051253634
+      },
+      {
+        "Name": "Replace_Walls",
+        "ShowGeometry": true,
+        "Id": "3a058feea1064a91bbe292aa6808589c",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 1532.5598573564143,
+        "Y": 94.2690862402294
+      },
+      {
+        "Name": "Final_Name",
+        "ShowGeometry": true,
+        "Id": "66ed39cb29c4432387e36c0d1836a092",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 2912.6449707543061,
+        "Y": 3.7041180400595977
+      },
+      {
+        "Name": "Rename_To",
+        "ShowGeometry": true,
+        "Id": "d1edb0b1f5f543a084d84698f7a998fe",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 2726.6302708625667,
+        "Y": 88.411362776112924
+      },
+      {
+        "Name": "Name",
+        "ShowGeometry": true,
+        "Id": "2e1f3d080d114ba7b9ed3b60d067ca62",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 2522.670342100686,
+        "Y": 88.690662148726688
+      },
+      {
+        "Name": "All_Wall_Types",
+        "ShowGeometry": true,
+        "Id": "3d81b3a3a6b64605a0d090361d79cf8e",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 2289.7553633173593,
+        "Y": 0.12416231982587078
+      },
+      {
+        "Name": "Bool",
+        "ShowGeometry": true,
+        "Id": "aafddc1b7837469a9a73e9f6ee65b0f0",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 2042.1161319010173,
+        "Y": 90.06299026244335
+      },
+      {
+        "Name": "Category",
+        "ShowGeometry": true,
+        "Id": "f72ae15adb684ddc825ef5080c5db277",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 2040.5879156059393,
+        "Y": -56.868338527184676
+      },
+      {
+        "Name": "Code Block",
+        "ShowGeometry": true,
+        "Id": "7056e24ecec648199bc8f6b0ca88db79",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 1791.4548305455871,
+        "Y": 88.1246562038533
+      },
+      {
+        "Name": "Categories",
+        "ShowGeometry": true,
+        "Id": "7a6ff13b145c410e9677ac73778d1b58",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 1748.1219286804662,
+        "Y": -54.646459455063564
+      }
+    ],
+    "Annotations": [],
+    "X": -114.43735390764937,
+    "Y": 301.32866963046234,
+    "Zoom": 0.512481732298928
+  }
+}

@@ -1,0 +1,5 @@
+title: Stack
+tooltip: Duplicates selected stack walls into a new type
+author: Your Name
+script: script.dyn
+icon: icon.png
